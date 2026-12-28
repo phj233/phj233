@@ -5,58 +5,96 @@ on:
     - cron: '0 */6 * * *'  # 每6小时运行一次
   workflow_dispatch:  # 支持手动触发
 
+concurrency:
+  group: update-contribution-stats
+  cancel-in-progress: false
+
 jobs:
   update-stats:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      
+
       - name: Fetch Contribution Data
         env:
-          GITHUB_TOKEN: ${{ secrets.STATS_TOKEN }}
+          STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
         run: |
+          set -euo pipefail
+
+          if [ -z "${STATS_TOKEN}" ]; then
+            echo "::error::Repository secret STATS_TOKEN is not configured. Add a GitHub PAT with repo scope as STATS_TOKEN."
+            exit 1
+          fi
+
           # 获取用户的贡献数据（需设置 STATS_TOKEN 为 PAT，scope 含 repo 以统计私有仓库）
-          CONTRIBUTIONS=$(curl -s -H "Authorization: token $GITHUB_TOKEN" \
+          RESPONSE=$(curl -sS --retry 3 --retry-delay 5 \
+            -H "Authorization: Bearer ${STATS_TOKEN}" \
+            -H "Content-Type: application/json" \
             "https://api.github.com/graphql" \
             -d '{"query":"query { user(login: \"phj233\") { contributionsCollection { totalCommitContributions totalIssueContributions totalPullRequestContributions totalPullRequestReviewContributions totalRepositoryContributions restrictedContributionsCount } } }"}')
-          
-          # 提取数据
-          COMMITS=$(echo $CONTRIBUTIONS | jq -r '.data.user.contributionsCollection.totalCommitContributions')
-          ISSUES=$(echo $CONTRIBUTIONS | jq -r '.data.user.contributionsCollection.totalIssueContributions')
-          PRS=$(echo $CONTRIBUTIONS | jq -r '.data.user.contributionsCollection.totalPullRequestContributions')
-          REVIEWS=$(echo $CONTRIBUTIONS | jq -r '.data.user.contributionsCollection.totalPullRequestReviewContributions')
-          REPOS=$(echo $CONTRIBUTIONS | jq -r '.data.user.contributionsCollection.totalRepositoryContributions')
-          RESTRICTED=$(echo $CONTRIBUTIONS | jq -r '.data.user.contributionsCollection.restrictedContributionsCount')
-          
+
+          # GraphQL 在 token 失效或权限不足时返回 errors 而不是数据。
+          # 必须显式失败，否则 jq 会得到 null，工作流仍显示成功但会把 0 发布出去。
+          if ! echo "${RESPONSE}" | jq -e '.data.user.contributionsCollection != null' >/dev/null 2>&1; then
+            echo "::error::Failed to fetch contribution data. STATS_TOKEN may be missing, expired, or lacking repo scope (PATs with an expiry date stop working silently)."
+            echo "${RESPONSE}" | jq -c '{message, errors}' 2>/dev/null || echo "${RESPONSE}"
+            exit 1
+          fi
+
+          COUNTS=$(echo "${RESPONSE}" | jq -r '.data.user.contributionsCollection | [
+            .totalCommitContributions,
+            .totalIssueContributions,
+            .totalPullRequestContributions,
+            .totalPullRequestReviewContributions,
+            .totalRepositoryContributions,
+            .restrictedContributionsCount
+          ] | @tsv')
+          IFS=$'\t' read -r COMMITS ISSUES PRS REVIEWS REPOS RESTRICTED <<< "${COUNTS}"
+
+          # 所有字段必须是数字；任何 null / 非法值都不要发布
+          for value in "${COMMITS}" "${ISSUES}" "${PRS}" "${REVIEWS}" "${REPOS}" "${RESTRICTED}"; do
+            if ! [[ "${value}" =~ ^[0-9]+$ ]]; then
+              echo "::error::Unexpected contribution data from GitHub API: ${COUNTS}"
+              exit 1
+            fi
+          done
+
           # 计算总数（包含所有贡献类型，restricted 为 token 不可见的私有贡献）
           TOTAL=$((COMMITS + ISSUES + PRS + REVIEWS + REPOS + RESTRICTED))
-          
+
           # 保存数据
           mkdir -p stats
-          echo "{\"commits\":$COMMITS,\"issues\":$ISSUES,\"prs\":$PRS,\"reviews\":$REVIEWS,\"repos\":$REPOS,\"restricted\":$RESTRICTED,\"total\":$TOTAL,\"updated\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > stats/data.json
-      
+          jq -n \
+            --argjson commits "${COMMITS}" \
+            --argjson issues "${ISSUES}" \
+            --argjson prs "${PRS}" \
+            --argjson reviews "${REVIEWS}" \
+            --argjson repos "${REPOS}" \
+            --argjson restricted "${RESTRICTED}" \
+            --argjson total "${TOTAL}" \
+            --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{commits: $commits, issues: $issues, prs: $prs, reviews: $reviews, repos: $repos, restricted: $restricted, total: $total, updated: $updated}' \
+            > stats/data.json
+
       - name: Generate SVG
         run: |
+          set -euo pipefail
+
           # 读取数据
           DATA=$(cat stats/data.json)
-          COMMITS=$(echo $DATA | jq -r '.commits')
-          ISSUES=$(echo $DATA | jq -r '.issues')
-          PRS=$(echo $DATA | jq -r '.prs')
-          REVIEWS=$(echo $DATA | jq -r '.reviews')
-          REPOS=$(echo $DATA | jq -r '.repos')
-          RESTRICTED=$(echo $DATA | jq -r '.restricted')
-          TOTAL=$(echo $DATA | jq -r '.total')
-          UPDATED=$(echo $DATA | jq -r '.updated')
-          
+          COMMITS=$(echo "$DATA" | jq -r '.commits')
+          ISSUES=$(echo "$DATA" | jq -r '.issues')
+          PRS=$(echo "$DATA" | jq -r '.prs')
+          REVIEWS=$(echo "$DATA" | jq -r '.reviews')
+          REPOS=$(echo "$DATA" | jq -r '.repos')
+          RESTRICTED=$(echo "$DATA" | jq -r '.restricted')
+          TOTAL=$(echo "$DATA" | jq -r '.total')
+          UPDATED=$(echo "$DATA" | jq -r '.updated')
+
           # 生成 SVG（两列布局）
           cat > stats/contributions.svg << EOF
           <svg xmlns="http://www.w3.org/2000/svg" width="400" height="230" viewBox="0 0 400 230">
@@ -84,23 +122,30 @@ jobs:
             <text x="240" y="185" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8B949E">Private</text>
             <text x="350" y="185" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#D29922">$RESTRICTED</text>
             <text x="200" y="215" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="9" fill="#484F58" text-anchor="middle">Updated: $UPDATED</text>
-          </svg
+          </svg>
           EOF
-          
-          # 修复 SVG 结束标签
-          sed -i 's/<\/svg$/<\/svg>/' stats/contributions.svg
-      
+
       - name: Deploy to gh-pages
         run: |
+          set -euo pipefail
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          
-          git fetch origin gh-pages || true
-          git checkout gh-pages 2>/dev/null || git checkout --orphan gh-pages
-          
-          cp stats/contributions.svg .
-          cp stats/data.json .
-          
+
+          if git fetch origin gh-pages; then
+            git checkout -B gh-pages origin/gh-pages
+          else
+            git checkout --orphan gh-pages
+            git rm -rf --cached .
+          fi
+
+          cp stats/contributions.svg contributions.svg
+          cp stats/data.json data.json
+
           git add contributions.svg data.json
-          git diff --staged --quiet || git commit -m "Update contribution stats [skip ci]"
-          git push origin gh-pages
+          if git diff --staged --quiet; then
+            echo "No changes to publish."
+          else
+            git commit -m "Update contribution stats [skip ci]"
+            git push origin gh-pages
+          fi
