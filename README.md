@@ -12,8 +12,7 @@
 val phj233 = Developer(
     name = "phj233",
     location = "China 🇨🇳",
-    currentFocus = "Go + Gin + React",
-    workingOn = "AI 模型 API 中转项目 + 漫剧工作流支持多模型多供应商熔断降级",
+    currentFocus = "Rust + Kotlin",
     askMeAbout = listOf("后端", "全栈", "开源"),
     reachMeAt = "2780990934@qq.com"
 )
@@ -31,13 +30,11 @@ val phj233 = Developer(
 <img src="https://img.shields.io/badge/-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" height="30"/>
 <img src="https://img.shields.io/badge/-Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" height="30"/>
 <img src="https://img.shields.io/badge/-Spring-6DB33F?style=for-the-badge&logo=spring&logoColor=white" height="30"/>
-<img src="https://img.shields.io/badge/-Go-00ADD8?style=for-the-badge&logo=go&logoColor=white" height="30"/>
 <img src="https://img.shields.io/badge/-Node.js-339933?style=for-the-badge&logo=node.js&logoColor=white" height="30"/>
 
 <!-- 前端 -->
 <img src="https://img.shields.io/badge/-TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" height="30"/>
 <img src="https://img.shields.io/badge/-Vue-4FC08D?style=for-the-badge&logo=vue.js&logoColor=white" height="30"/>
-<img src="https://img.shields.io/badge/-React-61DAFB?style=for-the-badge&logo=react&logoColor=white&color=3B82F6&labelColor=3B82F6" height="30"/>
 
 <!-- 工具 -->
 <img src="https://img.shields.io/badge/-Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" height="30"/>
@@ -78,8 +75,7 @@ val phj233 = Developer(
 <br/>
 
 ```
-🌱 学习: Go + Gin + React
-🔭 开发: 公司的国内 AI 模型 API 中转项目，统一 OpenAI 接口；漫剧工作流多模型多供应商；
+🌱 学习: Rust + Kotlin
 💬 交流: 技术话题
 ⚡  工具: Codex + GPT 5.5-xhigh 
        Claude Code + OpenCode + [MiMo-V2.5-Pro & Deepseek-V4]
