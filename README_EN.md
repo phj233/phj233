@@ -77,9 +77,8 @@ val phj233 = Developer(
 ```
 🌱 Learning: Rust + Kotlin
 💬 Ask Me: Tech topics
-⚡  Tools: Codex + GPT 5.5-xhigh 
-       Claude Code + OpenCode + [MiMo-V2.5-Pro & Deepseek-V4]
-       IntelliJ IDEA + VSCode
+⚡  Tools: Codex + Claude Code + OpenCode + Antigravity
+       IntelliJ IDEA + Zed
 ```
 
 <br/>
